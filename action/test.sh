@@ -295,4 +295,39 @@ TEST_SCAN_BIN="$FAKE_SCAN" run_action "$WS" "../escape.sarif" "" "v0.1.0" "" "ok
 grep -Fq "sarif-file" "$TMP/t8b.err" || fail "T8 lacks the sarif-file rejection"
 ok "T8 input rejection: tag with path segments and a ../ sarif-file are refused"
 
+# ------------------------------------------------------- T9 glob edge cases
+WS="$(new_workspace glob)"
+mkdir -p "$WS/target/a/b"
+printf 'module' > "$WS/target/a/b/c.wasm"
+printf 'module' > "$WS/target/top.wasm"
+printf 'module' > "$WS/target/a/file with spaces.wasm"
+printf 'not wasm' > "$WS/target/a/nonmatch.txt"
+node "$ACTION_DIR/glob.mjs" --root "$WS" --patterns 'target/**/*.wasm' \
+  > "$TMP/t9.out" 2> "$TMP/t9.err" || fail "T9 nested glob failed: $(cat "$TMP/t9.err")"
+[ -z "$(cat "$TMP/t9.err")" ] || fail "T9 nested glob wrote to stderr"
+cat > "$TMP/t9.expected" <<'EOF'
+target/a/b/c.wasm
+target/a/file with spaces.wasm
+target/top.wasm
+EOF
+if ! diff -u "$TMP/t9.expected" "$TMP/t9.out" >/dev/null; then
+  fail "T9 nested glob output mismatch: $(cat "$TMP/t9.out")"
+fi
+ok "T9 glob: nested **/*.wasm matches sorted paths, including spaces"
+
+# Empty directory: no matches, successful exit, empty stdout.
+EMPTY="$(new_workspace globempty)"
+node "$ACTION_DIR/glob.mjs" --root "$EMPTY" --patterns 'target/**/*.wasm' \
+  > "$TMP/t9empty.out" 2> "$TMP/t9empty.err" || fail "T9 empty glob failed: $(cat "$TMP/t9empty.err")"
+[ ! -s "$TMP/t9empty.out" ] || fail "T9 empty directory produced matches"
+[ -z "$(cat "$TMP/t9empty.err")" ] || fail "T9 empty directory wrote to stderr"
+ok "T9 glob: empty directory returns no matches"
+
+# Non-matching glob: no matches, successful exit, empty stdout.
+node "$ACTION_DIR/glob.mjs" --root "$WS" --patterns 'target/**/*.rs' \
+  > "$TMP/t9nomatch.out" 2> "$TMP/t9nomatch.err" || fail "T9 non-match glob failed: $(cat "$TMP/t9nomatch.err")"
+[ ! -s "$TMP/t9nomatch.out" ] || fail "T9 non-matching glob produced matches"
+[ -z "$(cat "$TMP/t9nomatch.err")" ] || fail "T9 non-matching glob wrote to stderr"
+ok "T9 glob: non-matching glob returns no matches"
+
 printf '\nall %d action checks passed\n' "$PASS"
